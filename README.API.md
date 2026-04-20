@@ -2,9 +2,39 @@
 
 This document provides detailed API documentation for the Task Manager backend.
 
+## Enhanced API Summary
+
+This version adds reminder simulation, category/tag management, task filtering by taxonomy, and completed-task external webhook integration.
+
+### New Endpoints
+
+- `GET /api/tasks/filter`
+- `POST /api/categories`
+- `GET /api/categories`
+- `GET /api/categories/:id`
+- `PATCH /api/categories/:id`
+- `DELETE /api/categories/:id`
+- `POST /api/tags`
+- `GET /api/tags`
+- `GET /api/tags/:id`
+- `PATCH /api/tags/:id`
+- `DELETE /api/tags/:id`
+
+### Modified Endpoints
+
+- `POST /api/tasks` now accepts optional `categoryId` and `tagIds`, and schedules reminder processing.
+- `PATCH /api/tasks/:id` now supports `categoryId` and `tagIds`, reschedules/cancels reminders, and triggers completed webhook on status transition.
+
 ## Base URL
 
 - Local: `http://localhost:5000`
+
+## Local Setup Notes (For Testing These Endpoints)
+
+- Start server with `npm run dev`.
+- Use a valid JWT from login for all protected endpoints.
+- For quick reminder verification, set `REMINDER_LEAD_MINUTES=1` in `.env`.
+- For webhook verification, set both `REMINDER_WEBHOOK_URL` and `ANALYTICS_WEBHOOK_URL` to `webhook.site` URLs.
 
 ## Authentication
 
@@ -189,6 +219,8 @@ Create a new task.
 {
   "title": "Finish assignment",
   "description": "Implement API and tests",
+  "categoryId": "6802f03f18cb56fef4f3e3c1",
+  "tagIds": ["6802f06a18cb56fef4f3e3d1", "6802f07018cb56fef4f3e3d2"],
   "dueDate": "2026-05-01T10:00:00.000Z",
   "status": "pending"
 }
@@ -198,6 +230,8 @@ Create a new task.
 
 - `title`: required, non-empty string
 - `description`: optional string
+- `categoryId`: optional MongoDB ObjectId (must belong to authenticated user)
+- `tagIds`: optional array of MongoDB ObjectId values (must belong to authenticated user)
 - `dueDate`: required, ISO date
 - `status`: optional, one of `pending | completed`
 
@@ -212,6 +246,20 @@ Create a new task.
     "userId": 1,
     "title": "Finish assignment",
     "description": "Implement API and tests",
+    "categoryId": {
+      "_id": "6802f03f18cb56fef4f3e3c1",
+      "name": "Work"
+    },
+    "tagIds": [
+      {
+        "_id": "6802f06a18cb56fef4f3e3d1",
+        "name": "High Priority"
+      },
+      {
+        "_id": "6802f07018cb56fef4f3e3d2",
+        "name": "Client A"
+      }
+    ],
     "dueDate": "2026-05-01T10:00:00.000Z",
     "status": "pending",
     "createdAt": "2026-04-16T12:00:00.000Z",
@@ -219,6 +267,12 @@ Create a new task.
   }
 }
 ```
+
+#### Reminder Scheduling Behavior
+
+- If task status is `pending` and `dueDate` is in the future, a reminder is scheduled.
+- By default, reminder trigger time is `dueDate - 1 hour`.
+- This lead time is configurable through `REMINDER_LEAD_MINUTES`.
 
 #### Error Responses
 
@@ -242,6 +296,16 @@ Get all tasks for logged-in user.
       "userId": 1,
       "title": "Finish assignment",
       "description": "Implement API and tests",
+      "categoryId": {
+        "_id": "6802f03f18cb56fef4f3e3c1",
+        "name": "Work"
+      },
+      "tagIds": [
+        {
+          "_id": "6802f06a18cb56fef4f3e3d1",
+          "name": "High Priority"
+        }
+      ],
       "dueDate": "2026-05-01T10:00:00.000Z",
       "status": "pending",
       "createdAt": "2026-04-16T12:00:00.000Z",
@@ -253,6 +317,59 @@ Get all tasks for logged-in user.
 
 #### Error Responses
 
+- `401` unauthorized
+
+---
+
+### GET /api/tasks/filter
+
+Filter tasks by category and/or tags.
+
+#### Query Params
+
+- `categoryId` (optional): category ObjectId
+- `tagIds` (optional): comma-separated tag IDs
+- `tags` (optional): comma-separated tag names (case-insensitive)
+
+You can combine parameters together.
+
+#### Example
+
+`GET /api/tasks/filter?categoryId=6802f03f18cb56fef4f3e3c1&tags=client%20a,high%20priority`
+
+#### Success Response `200`
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "_id": "6800b6d5a86a8d6a8aaf17be",
+      "userId": 1,
+      "title": "Finish assignment",
+      "description": "Implement API and tests",
+      "categoryId": {
+        "_id": "6802f03f18cb56fef4f3e3c1",
+        "name": "Work"
+      },
+      "tagIds": [
+        {
+          "_id": "6802f06a18cb56fef4f3e3d1",
+          "name": "High Priority"
+        }
+      ],
+      "dueDate": "2026-05-01T10:00:00.000Z",
+      "status": "pending",
+      "createdAt": "2026-04-16T12:00:00.000Z",
+      "updatedAt": "2026-04-16T12:00:00.000Z"
+    }
+  ]
+}
+```
+
+#### Error Responses
+
+- `400` invalid query values
 - `401` unauthorized
 
 ---
@@ -271,6 +388,16 @@ Get a single task by MongoDB task ID.
     "userId": 1,
     "title": "Finish assignment",
     "description": "Implement API and tests",
+    "categoryId": {
+      "_id": "6802f03f18cb56fef4f3e3c1",
+      "name": "Work"
+    },
+    "tagIds": [
+      {
+        "_id": "6802f06a18cb56fef4f3e3d1",
+        "name": "High Priority"
+      }
+    ],
     "dueDate": "2026-05-01T10:00:00.000Z",
     "status": "pending",
     "createdAt": "2026-04-16T12:00:00.000Z",
@@ -298,6 +425,8 @@ Partially update a task.
 {
   "title": "Finish backend assignment",
   "description": "Updated details",
+  "categoryId": "6802f03f18cb56fef4f3e3c1",
+  "tagIds": ["6802f06a18cb56fef4f3e3d1"],
   "dueDate": "2026-05-02T10:00:00.000Z",
   "status": "completed"
 }
@@ -316,6 +445,16 @@ At least one updatable field is required.
     "userId": 1,
     "title": "Finish backend assignment",
     "description": "Updated details",
+    "categoryId": {
+      "_id": "6802f03f18cb56fef4f3e3c1",
+      "name": "Work"
+    },
+    "tagIds": [
+      {
+        "_id": "6802f06a18cb56fef4f3e3d1",
+        "name": "High Priority"
+      }
+    ],
     "dueDate": "2026-05-02T10:00:00.000Z",
     "status": "completed",
     "createdAt": "2026-04-16T12:00:00.000Z",
@@ -323,6 +462,17 @@ At least one updatable field is required.
   }
 }
 ```
+
+#### Completion Webhook Behavior
+
+- If status changes from `pending` to `completed`, API sends `POST` payload to `ANALYTICS_WEBHOOK_URL`.
+- Payload includes: task ID, title, completion date, and user ID.
+- Retry on webhook failure: 3 attempts with exponential backoff by default.
+
+#### Reminder Behavior on Update
+
+- If pending task due date changes, reminder is rescheduled.
+- If task becomes completed, existing reminder is canceled.
 
 #### Error Responses
 
@@ -346,6 +496,10 @@ Delete a task.
 }
 ```
 
+#### Behavior
+
+- Any scheduled reminder for this task is canceled.
+
 #### Error Responses
 
 - `401` unauthorized
@@ -354,19 +508,152 @@ Delete a task.
 
 ---
 
+## Category Endpoints (Protected)
+
+All category endpoints require:
+
+```http
+Authorization: Bearer <jwt_token>
+```
+
+### POST /api/categories
+
+Create a category.
+
+#### Request Body
+
+```json
+{
+  "name": "Work"
+}
+```
+
+#### Success Response `201`
+
+```json
+{
+  "success": true,
+  "message": "Category created successfully",
+  "data": {
+    "_id": "6802f03f18cb56fef4f3e3c1",
+    "userId": 1,
+    "name": "Work",
+    "normalizedName": "work",
+    "createdAt": "2026-04-20T09:00:00.000Z",
+    "updatedAt": "2026-04-20T09:00:00.000Z"
+  }
+}
+```
+
+### GET /api/categories
+
+Get all categories for authenticated user.
+
+### GET /api/categories/:id
+
+Get one category by ID.
+
+### PATCH /api/categories/:id
+
+Update category name.
+
+#### Request Body
+
+```json
+{
+  "name": "Urgent"
+}
+```
+
+### DELETE /api/categories/:id
+
+Delete category.
+
+#### Behavior
+
+- Tasks using this category are updated to `categoryId: null`.
+
+---
+
+## Tag Endpoints (Protected)
+
+All tag endpoints require:
+
+```http
+Authorization: Bearer <jwt_token>
+```
+
+### POST /api/tags
+
+Create a tag.
+
+#### Request Body
+
+```json
+{
+  "name": "High Priority"
+}
+```
+
+### GET /api/tags
+
+Get all tags for authenticated user.
+
+### GET /api/tags/:id
+
+Get one tag by ID.
+
+### PATCH /api/tags/:id
+
+Update tag name.
+
+### DELETE /api/tags/:id
+
+Delete tag.
+
+#### Behavior
+
+- Tag is removed from all authenticated user's tasks.
+
+---
+
+## External Integration Configuration
+
+Optional environment variables:
+
+```env
+REMINDER_LEAD_MINUTES=60
+REMINDER_WEBHOOK_URL=https://webhook.site/your-reminder-endpoint
+ANALYTICS_WEBHOOK_URL=https://webhook.site/your-analytics-endpoint
+ANALYTICS_WEBHOOK_RETRY_ATTEMPTS=3
+ANALYTICS_WEBHOOK_BASE_DELAY_MS=1000
+```
+
+Runtime notes:
+
+- Reminder queue is in-memory (`setTimeout`) and is rebuilt on startup from pending tasks.
+- Reminder events are logged to console and `logs/reminders.log`.
+- Reminder webhook is optional (`REMINDER_WEBHOOK_URL`).
+- Completion analytics webhook is optional (`ANALYTICS_WEBHOOK_URL`) with retry/backoff.
+
+---
+
 ## Validation & Error Handling Scenarios
 
 Use these to verify API behavior:
 
-1. Register with invalid email → `400`
-2. Register duplicate email → `400`
-3. Login with wrong password → `401`
-4. Access protected route without token → `401`
-5. Create task with missing `title` → `400`
-6. Create task with invalid `dueDate` → `400`
-7. Create task with invalid `status` → `400`
-8. Access another user's task → `403`
-9. Use malformed task ID (e.g. `123`) → `400`
+1. Register with invalid email -> `400`
+2. Register duplicate email -> `400`
+3. Login with wrong password -> `401`
+4. Access protected route without token -> `401`
+5. Create task with missing `title` -> `400`
+6. Create task with invalid `dueDate` -> `400`
+7. Create task with invalid `status` -> `400`
+8. Access another user's task -> `403`
+9. Use malformed task ID (e.g. `123`) -> `400`
+10. Create task with another user's `categoryId` -> `400`
+11. Update task with another user's `tagIds` -> `400`
+12. Trigger completion webhook with invalid URL and verify retry logging
 
 ---
 
@@ -383,9 +670,20 @@ Create a Postman collection manually with folders:
   - `POST /api/auth/login` (User B)
 - `User`
   - `GET /api/users/me`
+- `Categories`
+  - `POST /api/categories`
+  - `GET /api/categories`
+  - `PATCH /api/categories/:id`
+  - `DELETE /api/categories/:id`
+- `Tags`
+  - `POST /api/tags`
+  - `GET /api/tags`
+  - `PATCH /api/tags/:id`
+  - `DELETE /api/tags/:id`
 - `Tasks`
   - `POST /api/tasks`
   - `GET /api/tasks`
+  - `GET /api/tasks/filter`
   - `GET /api/tasks/:id`
   - `PATCH /api/tasks/:id`
   - `DELETE /api/tasks/:id`
@@ -397,12 +695,26 @@ Environment variables to add in Postman:
 - `baseUrl`
 - `tokenA`
 - `tokenB`
+- `categoryIdA`
+- `tagIdA`
 - `taskIdA`
 
 In login request test script:
 
 ```javascript
 pm.environment.set("tokenA", pm.response.json().data.token);
+```
+
+In create-category request test script:
+
+```javascript
+pm.environment.set("categoryIdA", pm.response.json().data._id);
+```
+
+In create-tag request test script:
+
+```javascript
+pm.environment.set("tagIdA", pm.response.json().data._id);
 ```
 
 In create-task request test script:

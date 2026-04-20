@@ -16,6 +16,20 @@ const taskSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    categoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Category',
+      default: null
+    },
+    tagIds: {
+      type: [
+        {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'Tag'
+        }
+      ],
+      default: []
+    },
     dueDate: {
       type: Date,
       required: true
